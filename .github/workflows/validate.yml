@@ -1,0 +1,38 @@
+# The "release" of this repository is its data: clients read rate.json,
+# pools.txt and mempools.txt straight from the default branch. There is nothing
+# to build, so the gate is validation instead of a binary.
+name: validate
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Registry data
+        run: python3 -I tools/check-registry.py
+
+      - name: Rate freshness (informational)
+        # Not a failure: the feed is refreshed by an external updater, and a red
+        # build here would block unrelated edits to the lists. The step prints
+        # the age so a stale feed is visible in the summary.
+        run: |
+          python3 - <<'PY' >> "$GITHUB_STEP_SUMMARY"
+          import json, time
+          doc = json.load(open("rate.json"))
+          age = (time.time() - doc["updated_unix"]) / 86400
+          print("### rate.json")
+          print()
+          print(f"Last update: {age:.1f} days ago ({doc['rates']})")
+          if age > 7:
+              print()
+              print("> [!WARNING]")
+              print("> The rate feed is more than a week old. The updater may be down.")
+          PY
