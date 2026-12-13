@@ -19,20 +19,24 @@ jobs:
       - name: Registry data
         run: python3 -I tools/check-registry.py
 
-      - name: Rate freshness (informational)
+      - name: Rate freshness (visible, not fatal)
         # Not a failure: the feed is refreshed by an external updater, and a red
-        # build here would block unrelated edits to the lists. The step prints
-        # the age so a stale feed is visible in the summary.
+        # build here would block unrelated edits to the lists. But a note in the
+        # step summary is invisible unless someone opens the run - the age is
+        # also emitted as a warning annotation, which shows on the PR/push list.
         run: |
-          python3 - <<'PY' >> "$GITHUB_STEP_SUMMARY"
-          import json, time
+          python3 - <<'PY'
+          import json, os, time
           doc = json.load(open("rate.json"))
-          age = (time.time() - doc["updated_unix"]) / 86400
-          print("### rate.json")
-          print()
-          print(f"Last update: {age:.1f} days ago ({doc['rates']})")
-          if age > 7:
-              print()
-              print("> [!WARNING]")
-              print("> The rate feed is more than a week old. The updater may be down.")
+          updated = doc.get("updated_unix")
+          if not isinstance(updated, int):
+              print("::warning::rate.json has no updated_unix stamp; consumers cannot show the rate's age")
+              raise SystemExit(0)
+          age = (time.time() - updated) / 86400
+          summary = os.environ["GITHUB_STEP_SUMMARY"]
+          with open(summary, "a") as fh:
+              fh.write("### rate.json\n\n")
+              fh.write(f"Last update: {age:.1f} days ago ({doc['rates']})\n")
+          if age > 30:
+              print(f"::warning title=Rate feed is stale::rate.json was last updated {age:.0f} days ago; the external updater may be down")
           PY

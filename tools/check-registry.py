@@ -27,6 +27,9 @@ EXPECTED_TICKER = "ELEK"
 QUOTES = {"USD", "EUR"}
 POOL_KINDS = {"PPLNS", "SOLO"}
 
+# A rate older than this is reported, not rejected: see check_rate().
+STALE_WARN_DAYS = 30
+
 # "A", "B", "C";   -> quoted fields and a terminating semicolon
 RECORD = re.compile(r'^\s*"[^"]*"(?:\s*,\s*"[^"]*")*\s*;\s*$')
 
@@ -65,11 +68,22 @@ def check_rate():
     check("ticker is ELEK", doc.get("ticker") == EXPECTED_TICKER, repr(doc.get("ticker")))
 
     updated = doc.get("updated_unix")
-    check("updated_unix is an integer", isinstance(updated, int), repr(updated))
+    # Consumers are lenient (the README documents both shapes), but the
+    # registry is the producer: without a stamp no consumer can show the rate's
+    # age, and a 73-day-old rate then looks exactly like a fresh one.
+    check("updated_unix is present", isinstance(updated, int), repr(updated))
     if isinstance(updated, int):
         # Far in the future means seconds were written as milliseconds.
         check("updated_unix is not in the future", updated <= time.time() + 86400,
               "looks like milliseconds instead of seconds")
+        # Staleness is reported, not enforced: a red build here would block
+        # unrelated edits to pools.txt/mempools.txt, and a permanently red
+        # default branch trains people to ignore red. The workflow turns this
+        # into an annotation so the age is visible without opening the summary.
+        age_days = (time.time() - updated) / 86400
+        if age_days > STALE_WARN_DAYS:
+            print(f"note: rate.json is {age_days:.0f} days old "
+                  f"(warning threshold {STALE_WARN_DAYS}); the updater may be down")
 
     rates = doc.get("rates")
     check("rates is an object", isinstance(rates, dict), repr(type(rates)))
